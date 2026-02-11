@@ -1,0 +1,232 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Task Clubber V6</title>
+<style>
+body{font-family:system-ui;padding:20px}
+.group{margin-top:15px}
+.task{margin:6px 0}
+.done{text-decoration:line-through;opacity:.6}
+button{margin-left:5px}
+.modal{
+ position:fixed;top:30%;left:50%;transform:translate(-50%,-50%);
+ background:#fff;padding:15px;border:1px solid #aaa;
+ box-shadow:0 0 12px rgba(0,0,0,.2);display:none
+}
+</style>
+</head>
+<body>
+
+<h2>Task Clubber V6</h2>
+<div id="stats"></div>
+
+<!-- ADD / EDIT -->
+<div>
+<input id="task" placeholder="Task"/>
+<input id="loc" placeholder="Location"/>
+<input id="type" placeholder="Type"/>
+
+<select id="repeat">
+<option value="none">No Repeat</option>
+<option value="daily">Daily (1yr)</option>
+<option value="weekday">Specific Weekday</option>
+<option value="monthday">Day of Month</option>
+<option value="future">Specific Future Date</option>
+<option value="yearsame">Next Year Same Day</option>
+</select>
+
+<select id="weekday">
+<option value="1">Mon</option><option value="2">Tue</option>
+<option value="3">Wed</option><option value="4">Thu</option>
+<option value="5">Fri</option><option value="6">Sat</option>
+<option value="0">Sun</option>
+</select>
+
+<input id="monthday" type="number" placeholder="1-31" style="width:70px"/>
+<input id="futuredate" type="date"/>
+
+<button onclick="add()">Add</button>
+<button onclick="applyEdit()">Apply Edit</button>
+</div>
+
+<!-- VIEW -->
+<div style="margin-top:10px">
+<input type="date" id="viewDate"/>
+<select id="groupBy">
+<option value="none">No Group</option>
+<option value="location">Group by Location</option>
+<option value="type">Group by Type</option>
+</select>
+</div>
+
+<div id="tasks"></div>
+
+<!-- COMPLETION MODAL -->
+<div id="completeModal" class="modal">
+<b>Repeat Task?</b><br>
+<button onclick="repeatChoice('tomorrow')">Tomorrow</button>
+<button onclick="repeatChoice('weekday')">Weekday Next Week</button>
+<button onclick="repeatChoice('nextmonth')">Date Next Month</button>
+<button onclick="repeatChoice('custom')">Custom Date</button>
+<button onclick="repeatChoice('none')">No Repeat</button>
+</div>
+
+<script>
+let tasks=JSON.parse(localStorage.getItem("tasks")||"[]")
+const save=()=>localStorage.setItem("tasks",JSON.stringify(tasks))
+const norm=t=>t.toLowerCase().replace(/[^a-z0-9 ]/g,'').trim()
+const viewDate=document.getElementById("viewDate")
+viewDate.value=new Date().toISOString().slice(0,10)
+
+let editTarget=null
+let completeTarget=null
+
+function addOccurrence(base,date){
+ tasks.push({...base,id:Date.now()+Math.random(),date})
+}
+
+function generate(base){
+ let repeat=document.getElementById("repeat").value
+ let start=new Date(base.date)
+ let end=new Date(start); end.setFullYear(end.getFullYear()+1)
+
+ if(repeat==="none"){ addOccurrence(base,base.date) }
+ if(repeat==="daily"){
+  for(let d=new Date(start); d<=end; d.setDate(d.getDate()+1))
+    addOccurrence(base,d.toISOString().slice(0,10))
+ }
+ if(repeat==="weekday"){
+  const w=parseInt(document.getElementById("weekday").value)
+  for(let d=new Date(start); d<=end; d.setDate(d.getDate()+1))
+    if(d.getDay()===w) addOccurrence(base,d.toISOString().slice(0,10))
+ }
+ if(repeat==="monthday"){
+  const day=parseInt(document.getElementById("monthday").value)
+  for(let d=new Date(start); d<=end; d.setMonth(d.getMonth()+1)){
+    let tmp=new Date(d); tmp.setDate(day)
+    addOccurrence(base,tmp.toISOString().slice(0,10))
+  }
+ }
+ if(repeat==="future"){
+  let f=document.getElementById("futuredate").value
+  if(f) addOccurrence(base,f)
+ }
+ if(repeat==="yearsame"){
+  let d=new Date(start); d.setFullYear(d.getFullYear()+1)
+  addOccurrence(base,d.toISOString().slice(0,10))
+ }
+}
+
+function add(){
+ const text=document.getElementById("task").value
+ const loc=document.getElementById("loc").value
+ const type=document.getElementById("type").value
+ const date=viewDate.value
+
+ const exists=tasks.some(t=>norm(t.text)===norm(text)&&norm(t.loc)===norm(loc)&&t.date===date)
+ if(exists && !confirm("Duplicate exists. Add anyway?")) return
+
+ generate({text,loc,type,date,done:false})
+ save(); render()
+}
+
+function carryForward(){
+ const today=viewDate.value
+ let y=new Date(today); y.setDate(y.getDate()-1)
+ const ystr=y.toISOString().slice(0,10)
+ tasks.filter(t=>!t.done && t.date===ystr).forEach(old=>{
+  const exists=tasks.some(t=>norm(t.text)===norm(old.text)&&t.date===today)
+  if(!exists){
+   tasks.push({...old,id:Date.now()+Math.random(),date:today})
+  }
+ })
+}
+
+function toggle(id){
+ completeTarget=tasks.find(x=>x.id===id)
+ completeTarget.done=!completeTarget.done
+ document.getElementById("completeModal").style.display="block"
+ save(); render()
+}
+
+function repeatChoice(choice){
+ document.getElementById("completeModal").style.display="none"
+ if(!completeTarget) return
+ let base={text:completeTarget.text,loc:completeTarget.loc,type:completeTarget.type,done:false}
+ let d=new Date(completeTarget.date)
+ if(choice==="tomorrow"){ d.setDate(d.getDate()+1); addOccurrence(base,d.toISOString().slice(0,10)) }
+ if(choice==="weekday"){ let w=prompt("Weekday 0-6"); do{d.setDate(d.getDate()+1)}while(d.getDay()!=w); addOccurrence(base,d.toISOString().slice(0,10)) }
+ if(choice==="nextmonth"){ d.setMonth(d.getMonth()+1); addOccurrence(base,d.toISOString().slice(0,10)) }
+ if(choice==="custom"){ let nd=prompt("Date YYYY-MM-DD"); if(nd) addOccurrence(base,nd) }
+ save(); render()
+}
+
+function editTask(id){
+ editTarget=tasks.find(x=>x.id===id)
+ document.getElementById("task").value=editTarget.text
+ document.getElementById("loc").value=editTarget.loc
+ document.getElementById("type").value=editTarget.type
+}
+
+function applyEdit(){
+ if(!editTarget) return
+ tasks.forEach(t=>{
+   if(norm(t.text)===norm(editTarget.text) && t.date>=editTarget.date){
+     t.text=document.getElementById("task").value
+     t.loc=document.getElementById("loc").value
+     t.type=document.getElementById("type").value
+   }
+ })
+ editTarget=null
+ save(); render()
+}
+
+function del(id){
+ tasks=tasks.filter(t=>t.id!==id)
+ save(); render()
+}
+
+function render(){
+ carryForward()
+ const today=viewDate.value
+ const grouping=document.getElementById("groupBy").value
+ const container=document.getElementById("tasks")
+ container.innerHTML=""
+
+ const todays=tasks.filter(t=>t.date===today)
+ const done=todays.filter(t=>t.done).length
+ document.getElementById("stats").innerText=`${done}/${todays.length} completed (${todays.length?Math.round(done/todays.length*100):0}%)`
+
+ let groups={}
+ todays.forEach(t=>{
+   const key=grouping==="location"?t.loc:grouping==="type"?t.type:"All"
+   if(!groups[key]) groups[key]=[]
+   groups[key].push(t)
+ })
+
+ Object.entries(groups).forEach(([g,list])=>{
+  const div=document.createElement("div")
+  if(grouping!=="none") div.innerHTML=`<b>${g}</b>`
+  list.forEach(t=>{
+    const el=document.createElement("div")
+    el.className="task"+(t.done?" done":"")
+    el.innerHTML=`
+      <input type="checkbox" ${t.done?"checked":""} onclick="toggle('${t.id}')"/>
+      ${t.text} — ${t.loc} — ${t.type}
+      <button onclick="editTask('${t.id}')">Edit</button>
+      <button onclick="del('${t.id}')">Delete</button>`
+    div.appendChild(el)
+  })
+  container.appendChild(div)
+ })
+}
+
+document.getElementById("groupBy").onchange=render
+viewDate.onchange=render
+render()
+</script>
+</body>
+</html>
